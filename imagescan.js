@@ -4,7 +4,7 @@
 
 const TYPES = ['p', 'n', 'b', 'r', 'q', 'k'];
 const CELL = 64;          // Pixel pro Feld bei der Auswertung
-const GRID = 24;          // Rastergröße für den Formvergleich
+const GRID = 24;          // Zeilen für den Umriss-Vergleich
 const FILES = 'abcdefgh';
 
 let templatesP = null;
@@ -37,13 +37,25 @@ function loadTemplates() {
       out.push({ type: t, ...shapeFeatures(mask) });
     }
     const ref = Math.max(...out.map(o => o.h));
-    for (const o of out) { o.relH = o.h / ref; o.relW = o.w / ref; }
+    for (const o of out) o.rel = o.h / ref;
+    // Zusätzliche Umriss-Vorlagen aus anderen Figursätzen (siehe pieces/shapes.json)
+    try {
+      const extra = await fetch('pieces/shapes.json').then(r => r.json());
+      for (const [name, list] of Object.entries(extra)) {
+        if (name.startsWith('_')) continue;
+        const refH = Math.max(...list.map(e => e[1]));
+        for (const [type, h, l, r] of list) {
+          const num = str => Float32Array.from(str.split(','), v => +v / 1000);
+          out.push({ type, h: h / 1000, rel: h / refH, L: num(l), R: num(r) });
+        }
+      }
+    } catch { /* ohne Zusatzvorlagen weiter */ }
     return out;
   })();
   return templatesP;
 }
 
-/** Begrenzungsrahmen + normiertes Raster einer Maske (CELL x CELL) */
+/** Begrenzungsrahmen + Umriss (linker/rechter Rand je Zeile, relativ zur Mitte, in Figurhöhen) */
 function shapeFeatures(mask) {
   let x0 = CELL, y0 = CELL, x1 = -1, y1 = -1, area = 0;
   for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) {
@@ -52,34 +64,59 @@ function shapeFeatures(mask) {
     if (x < x0) x0 = x; if (x > x1) x1 = x;
     if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
-  if (x1 < 0) return { w: 0, h: 0, area: 0, grid: new Float32Array(GRID * GRID) };
-  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-  const grid = new Float32Array(GRID * GRID);
-  for (let gy = 0; gy < GRID; gy++) for (let gx = 0; gx < GRID; gx++) {
-    // kleiner Block statt eines Punkts -> robuster
-    const sx0 = x0 + Math.floor(gx * bw / GRID), sx1 = x0 + Math.max(Math.floor((gx + 1) * bw / GRID), Math.floor(gx * bw / GRID) + 1);
-    const sy0 = y0 + Math.floor(gy * bh / GRID), sy1 = y0 + Math.max(Math.floor((gy + 1) * bh / GRID), Math.floor(gy * bh / GRID) + 1);
-    let s = 0, n = 0;
-    for (let y = sy0; y < sy1; y++) for (let x = sx0; x < sx1; x++) { s += mask[y * CELL + x]; n++; }
-    grid[gy * GRID + gx] = n ? s / n : 0;
+  const L = new Float32Array(GRID), R = new Float32Array(GRID);
+  if (x1 < 0) return { w: 0, h: 0, area: 0, L, R };
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, cx = (x0 + x1) / 2;
+  for (let i = 0; i < GRID; i++) {
+    const y = Math.min(y1, Math.round(y0 + (i + 0.5) * bh / GRID));
+    let l = -1, r = -1;
+    for (let x = x0; x <= x1; x++) if (mask[y * CELL + x]) { if (l < 0) l = x; r = x; }
+    L[i] = l < 0 ? 0 : (cx - l) / bh;
+    R[i] = r < 0 ? 0 : (r - cx) / bh;
   }
-  return { w: bw / CELL, h: bh / CELL, area: area / (CELL * CELL), grid };
+  return { w: bw / CELL, h: bh / CELL, area: area / (CELL * CELL), L, R };
+}
+
+/** Umriss-Abstand; Springer dürfen in beide Richtungen schauen */
+function contourDist(a, b) {
+  let s = 0, m = 0;
+  for (let i = 0; i < GRID; i++) {
+    s += Math.abs(a.L[i] - b.L[i]) + Math.abs(a.R[i] - b.R[i]);
+    m += Math.abs(a.L[i] - b.R[i]) + Math.abs(a.R[i] - b.L[i]);
+  }
+  return Math.min(s, m) / GRID;
+}
+
+/** Nur die größte zusammenhängende Fläche behalten */
+function keepLargest(m) {
+  const N = CELL, lab = new Int32Array(N * N);
+  let best = 0, bestSize = 0, id = 0;
+  for (let i = 0; i < N * N; i++) {
+    if (!m[i] || lab[i]) continue;
+    id++;
+    let size = 0;
+    const st = [i];
+    lab[i] = id;
+    while (st.length) {
+      const j = st.pop(), x = j % N;
+      size++;
+      for (const q of [x > 0 ? j - 1 : -1, x < N - 1 ? j + 1 : -1, j - N, j + N]) {
+        if (q >= 0 && q < N * N && m[q] && !lab[q]) { lab[q] = id; st.push(q); }
+      }
+    }
+    if (size > bestSize) { bestSize = size; best = id; }
+  }
+  for (let i = 0; i < N * N; i++) if (m[i] && lab[i] !== best) m[i] = 0;
 }
 
 /** Äußeren Rand und die zwei Koordinaten-Ecken auf 0 setzen – gleich für Vorlagen und Bild */
-function clipLikeScan(m) {
+function clipLikeScan(m, corners = true) {
   const N = CELL, e = Math.round(N * 0.06), c = Math.round(N * 0.24);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const edge = x < e || y < e || x >= N - e || y >= N - e;
-    const corner = (x < c && y < c) || (x >= N - c && y >= N - c);
+    const corner = corners && ((x < c && y < c) || (x >= N - c && y >= N - c));
     if (edge || corner) m[y * N + x] = 0;
   }
-}
-
-function iou(a, b) {
-  let inter = 0, uni = 0;
-  for (let i = 0; i < a.length; i++) { inter += Math.min(a[i], b[i]); uni += Math.max(a[i], b[i]); }
-  return uni ? inter / uni : 0;
 }
 
 // ── 1) Brett im Bild finden ────────────────────────────────────────────────
@@ -146,8 +183,8 @@ function analyzeSquare(d, stride, ox, oy) {
     if (dist <= 42) cls[y * N + x] = 0;
     else cls[y * N + x] = chroma > 70 ? 2 : 1;
   }
-  // Rand und Koordinaten-Ecken ausblenden (Nachbarfeld-Kanten, Zahlen/Buchstaben)
-  clipLikeScan(cls);
+  // schmalen Rand ausblenden (Kanten der Nachbarfelder)
+  clipLikeScan(cls, false);
 
   // Flutfüllung von außen über Hintergrund -> alles Unerreichte ist Figur (inkl. heller Füllung)
   const seen = new Uint8Array(N * N);
@@ -168,13 +205,20 @@ function analyzeSquare(d, stride, ox, oy) {
     const j = y * N + x;
     const on = !seen[j] && cls[j] !== 2 ? 1 : 0;
     mask[j] = on;
-    if (on) pl.push(lums[j]);
-    if (x > N * 0.3 && x < N * 0.7 && y > N * 0.25 && y < N * 0.85) { centerN++; inCenter += on; }
+  }
+  clipLikeScan(mask, true);   // Koordinaten-Ecken erst jetzt entfernen
+  keepLargest(mask);          // Reste von Ziffern, Pfeil-Nummern usw. weg
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const j = y * N + x;
+    if (mask[j]) pl.push(lums[j]);
+    if (x > N * 0.3 && x < N * 0.7 && y > N * 0.25 && y < N * 0.85) { centerN++; inCenter += mask[j]; }
   }
   const f = shapeFeatures(mask);
   // Figur = genug Fläche in der Mitte und hoch genug (Pfeil-Nummern, Punkte usw. sind kleiner)
   const occupied = inCenter / centerN > 0.12 && f.h >= 0.38 && f.area >= 0.07;
-  return { occupied, mask, lum: median(pl), bgLum: bg[0] * 0.3 + bg[1] * 0.59 + bg[2] * 0.11 };
+  let bright = 0;
+  for (const v of pl) if (v > 165) bright++;
+  return { occupied, mask, lum: median(pl), bright: pl.length ? bright / pl.length : 0, bgLum: bg[0] * 0.3 + bg[1] * 0.59 + bg[2] * 0.11 };
 }
 
 /**
@@ -214,16 +258,26 @@ export async function scanImage(blob) {
   if (cells.length > 32) throw new Error('Das sieht nicht wie ein Schachbrett aus.');
 
   // Farbe: helle oder dunkle Füllung
-  for (const x of cells) x.color = x.lum >= 135 ? 'w' : 'b';
+  // Farbe: Anteil heller Pixel; Schwelle in der größten Lücke zwischen den Werten (sonst 0.3)
+  const br = cells.map(x => x.bright).sort((a, b) => a - b);
+  let cut = 0.3, gap = 0;
+  for (let i = 1; i < br.length; i++) {
+    const mid = (br[i] + br[i - 1]) / 2;
+    if (mid > 0.12 && mid < 0.55 && br[i] - br[i - 1] > gap) { gap = br[i] - br[i - 1]; cut = mid; }
+  }
+  if (gap < 0.04) cut = 0.3;
+  for (const x of cells) x.color = x.bright >= cut ? 'w' : 'b';
 
-  // Typ: Formvergleich, Größen relativ zur größten Figur im Bild
+  // Typ: Umriss-Vergleich, Höhe relativ zur größten Figur im Bild
   const ref = Math.max(...cells.map(x => x.h));
   for (const x of cells) {
-    const relH = x.h / ref, relW = x.w / ref;
-    x.scores = tpl.map(t => ({
-      type: t.type,
-      d: (1 - iou(x.grid, t.grid)) + 2.0 * Math.abs(relH - t.relH) + 1.0 * Math.abs(relW - t.relW),
-    })).sort((p, q) => p.d - q.d);
+    const rel = x.h / ref;
+    const byType = {};
+    for (const t of tpl) {
+      const d = contourDist(x, t) + 0.5 * Math.abs(rel - t.rel);
+      if (byType[t.type] === undefined || d < byType[t.type]) byType[t.type] = d;
+    }
+    x.scores = Object.entries(byType).map(([type, d]) => ({ type, d })).sort((p, q) => p.d - q.d);
     x.type = x.scores[0].type;
   }
 
