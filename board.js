@@ -1,6 +1,6 @@
-// Schachbrett: Darstellung, Klick- und Drag-Züge, Pfeile, Bewertungs-Abzeichen.
+// Schachbrett: Darstellung, Klick- und Drag-Züge, Pfeile, Bewertungs-Abzeichen, Editor-Modus.
 const FILES = 'abcdefgh';
-const PIECE_IMG = (color, type) => `pieces/${color}${type.toUpperCase()}.svg`;
+export const PIECE_IMG = (color, type) => `pieces/${color}${type.toUpperCase()}.svg`;
 
 export class Board {
   /**
@@ -8,13 +8,14 @@ export class Board {
    *  el, arrowsEl, promoEl
    *  onMove(from, to, promotion)  -> Zug ausführen
    *  getDests(square) -> Array der Zielfelder (legal) für die Figur auf square, oder []
-   *  pieceAt(square) -> {color,type} | null
    *  turn() -> 'w' | 'b'
+   *  onEdit({type: 'place'|'remove'|'move', sq, from, to}) -> nur im Editor-Modus
    */
   constructor(opt) {
     Object.assign(this, opt);
     this.flipped = false;
     this.selected = null;
+    this.editMode = false;
     this.squares = {};
     this.drag = null;
     this._build();
@@ -51,7 +52,7 @@ export class Board {
     this.state = state;
     const cells = this.el.children;
     this.squares = {};
-    let dests = this.selected ? this.getDests(this.selected) : [];
+    const dests = this.selected && !this.editMode ? this.getDests(this.selected) : [];
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 8; col++) {
         const cell = cells[row * 8 + col];
@@ -60,7 +61,7 @@ export class Board {
         const light = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 1;
         let cls = 'sq ' + (light ? 'l' : 'd');
         if (state.last && (state.last[0] === sq || state.last[1] === sq)) cls += ' last';
-        if (this.selected === sq) cls += ' selected';
+        if (this.selected === sq && !this.editMode) cls += ' selected';
         if (state.check === sq) cls += ' check';
         cell.className = cls;
         cell.dataset.sq = sq;
@@ -86,34 +87,47 @@ export class Board {
   }
 
   // ── Pfeile ───────────────────────────────────────────────────────────────
+  /**
+   * list: [{from, to, color, width (Schaftbreite, Feld = 100), opacity, label, ink}]
+   * Springerzüge werden als "L" gezeichnet, die Nummer sitzt in der Mitte bzw. am Knick.
+   */
   drawArrows(list) {
-    // list: [{from, to, color, width (0..1), opacity}]
-    let out = '';
-    for (const a of list) {
+    let body = '', labels = '';
+    // dünnere/schwächere Pfeile zuerst, damit der beste oben liegt
+    const sorted = [...list].reverse();
+    for (const a of sorted) {
       const [x1, y1] = this.center(a.from);
       const [x2, y2] = this.center(a.to);
-      const dx = x2 - x1, dy = y2 - y1;
-      const len = Math.hypot(dx, dy);
+      const df = Math.abs(x2 - x1), dr = Math.abs(y2 - y1);
+      const knight = (df === 100 && dr === 200) || (df === 200 && dr === 100);
+      const w = a.width ?? 17;
+      const headW = w * 2.75, headLen = w * 2.3;
+
+      // Wegpunkte: Springer zuerst das lange Stück, dann das kurze
+      const pts = [[x1, y1]];
+      if (knight) pts.push(dr > df ? [x1, y2] : [x2, y1]);
+      pts.push([x2, y2]);
+
+      const [px, py] = pts[pts.length - 2];
+      const dx = x2 - px, dy = y2 - py, len = Math.hypot(dx, dy);
       if (len < 1) continue;
-      const ux = dx / len, uy = dy / len;
-      const w = 10 + 14 * (a.width ?? 1);       // Schaftbreite
-      const head = w * 2.3, headLen = w * 2.1;
-      const sx = x1 + ux * 18, sy = y1 + uy * 18; // etwas vom Mittelpunkt weg starten
-      const ex = x2 - ux * 8, ey = y2 - uy * 8;
-      const bx = ex - ux * headLen, by = ey - uy * headLen;
-      const px = -uy, py = ux;
-      const pts = [
-        [sx + px * w / 2, sy + py * w / 2],
-        [bx + px * w / 2, by + py * w / 2],
-        [bx + px * head / 2, by + py * head / 2],
-        [ex, ey],
-        [bx - px * head / 2, by - py * head / 2],
-        [bx - px * w / 2, by - py * w / 2],
-        [sx - px * w / 2, sy - py * w / 2],
-      ].map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
-      out += `<polygon points="${pts}" fill="${a.color}" opacity="${a.opacity ?? .8}"/>`;
+      const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+      const tipX = x2 - ux * 6, tipY = y2 - uy * 6;
+      const bx = tipX - ux * headLen, by = tipY - uy * headLen;
+      const shaft = [...pts.slice(0, -1), [bx + ux * 1, by + uy * 1]];
+      const d = shaft.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+      const head = [[tipX, tipY], [bx + nx * headW / 2, by + ny * headW / 2], [bx - nx * headW / 2, by - ny * headW / 2]]
+        .map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
+      body += `<g opacity="${a.opacity ?? .85}"><path d="${d}" stroke="${a.color}" stroke-width="${w}" fill="none" stroke-linejoin="miter"/><polygon points="${head}" fill="${a.color}"/></g>`;
+
+      if (a.label != null) {
+        const [lx, ly] = knight ? pts[1] : [(x1 + bx) / 2, (y1 + by) / 2];
+        const ink = a.ink || '#10200a';
+        labels += `<g><circle cx="${lx}" cy="${ly}" r="15" fill="${a.color}" stroke="${ink}" stroke-width="3"/>` +
+          `<text x="${lx}" y="${ly + 1}" text-anchor="middle" dominant-baseline="central" fill="${ink}">${a.label}</text></g>`;
+      }
     }
-    this.arrowsEl.innerHTML = out;
+    this.arrowsEl.innerHTML = body + labels;
   }
 
   // ── Eingabe ──────────────────────────────────────────────────────────────
@@ -134,12 +148,22 @@ export class Board {
   }
 
   _down(e) {
-    if (e.button !== 0 || !this.state) return;
+    if (!this.state) return;
     if (!this.promoEl.hidden) return;
     const sq = this._squareFromPoint(e.clientX, e.clientY);
     if (!sq) return;
     const p = this.state.position.get(sq);
 
+    if (this.editMode) {
+      e.preventDefault();
+      if (e.button === 2) { this.onEdit({ type: 'remove', sq }); return; }
+      if (e.button !== 0) return;
+      if (p) this._startDrag(e, sq, p);
+      else this.onEdit({ type: 'place', sq });
+      return;
+    }
+
+    if (e.button !== 0) return;
     // Zielfeld einer bereits gewählten Figur angeklickt -> Zug
     if (this.selected && this.selected !== sq && this.getDests(this.selected).includes(sq)) {
       this._tryMove(this.selected, sq);
@@ -147,14 +171,18 @@ export class Board {
     }
     if (p && p.color === this.turn()) {
       this.selected = sq;
-      const rect = this.el.getBoundingClientRect();
-      this.drag = { from: sq, startX: e.clientX, startY: e.clientY, moved: false, size: rect.width / 8, piece: p };
+      this._startDrag(e, sq, p);
       this.render(this.state);
       e.preventDefault();
     } else {
       this.selected = null;
       this.render(this.state);
     }
+  }
+
+  _startDrag(e, sq, p) {
+    const rect = this.el.getBoundingClientRect();
+    this.drag = { from: sq, startX: e.clientX, startY: e.clientY, moved: false, size: rect.width / 8, piece: p };
   }
 
   _move(e) {
@@ -179,8 +207,17 @@ export class Board {
     if (!d) return;
     this.drag = null;
     if (d.img) d.img.remove();
-    if (!d.moved) { this.render(this.state); return; }   // nur Klick: Auswahl bleibt
     const to = this._squareFromPoint(e.clientX, e.clientY);
+
+    if (this.editMode) {
+      if (!d.moved) this.onEdit({ type: 'place', sq: d.from });            // Klick: Werkzeug anwenden
+      else if (!to) this.onEdit({ type: 'remove', sq: d.from });           // vom Brett gezogen
+      else if (to !== d.from) this.onEdit({ type: 'move', from: d.from, to });
+      else this.render(this.state);
+      return;
+    }
+
+    if (!d.moved) { this.render(this.state); return; }   // nur Klick: Auswahl bleibt
     if (to && to !== d.from && this.getDests(d.from).includes(to)) {
       this._tryMove(d.from, to);
     } else {
