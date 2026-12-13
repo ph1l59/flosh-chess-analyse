@@ -35,8 +35,11 @@ install -d -m 750 -o floshchess -g floshchess /var/lib/flosh-chess
 echo "==> Secrets"
 install -d -m 750 -o root -g floshchess /etc/flosh-chess
 if [[ ! -f /etc/flosh-chess/auth.env ]]; then
-  echo "    Admin-Passwort für das Key-Panel festlegen:"
-  HASH=$(python3 /opt/flosh-chess/auth/auth.py hash-password)
+  HASH=""
+  if [[ -t 0 ]]; then
+    echo "    Admin-Passwort für das Key-Panel festlegen:"
+    HASH=$(python3 /opt/flosh-chess/auth/auth.py hash-password)
+  fi
   cat > /etc/flosh-chess/auth.env <<ENV
 # Flosh Chess Auth – Secrets. Nur root (und der Dienst) dürfen das lesen.
 FC_SECRET=$(python3 -c "import secrets;print(secrets.token_hex(32))")
@@ -52,6 +55,8 @@ else
   echo "    auth.env existiert schon – bleibt unverändert"
 fi
 chown root:floshchess /etc/flosh-chess/auth.env; chmod 640 /etc/flosh-chess/auth.env
+
+install -m 755 $SRC/server/deploy/set-admin-password.sh /opt/flosh-chess/set-admin-password.sh
 
 echo "==> Dienst"
 cp $SRC/server/deploy/flosh-chess-auth.service /etc/systemd/system/
@@ -71,6 +76,10 @@ if ! grep -q "chess.rolibrary.com" /etc/caddy/Caddyfile; then
   cp $SRC/server/deploy/Caddyfile.snippet /opt/flosh-chess/
 else
   systemctl reload caddy && echo "    Caddy neu geladen"
+fi
+if grep -q "^FC_ADMIN_HASH=$" /etc/flosh-chess/auth.env; then
+  echo
+  echo "!! Noch zu tun: Admin-Passwort setzen:   sudo bash /opt/flosh-chess/set-admin-password.sh"
 fi
 rm -rf $SRC
 echo "Fertig. Admin-Panel: https://chess.rolibrary.com/admin"
