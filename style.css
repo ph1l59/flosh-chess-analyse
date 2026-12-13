@@ -95,6 +95,7 @@ body.no-coords .sq .coord { display: none; }
 .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 .arrows text { font: 800 26px var(--mono); }
 .promo { position: absolute; z-index: 20; display: flex; flex-direction: column; background: #fff; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); overflow: hidden; }
+.promo[hidden] { display: none; }   /* sonst überschreibt display:flex das hidden */
 .promo button { background: #fff; width: 100%; aspect-ratio: 1; }
 .promo button:hover { background: #e6e6e6; }
 .promo img { width: 100%; height: 100%; display: block; }
