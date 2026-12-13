@@ -1,0 +1,30 @@
+# /etc/systemd/system/flosh-chess-auth.service
+[Unit]
+Description=Flosh Chess – Key-Zugang und Admin-Panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=floshchess
+Group=floshchess
+WorkingDirectory=/opt/flosh-chess/auth
+EnvironmentFile=/etc/flosh-chess/auth.env
+ExecStart=/usr/bin/python3 /opt/flosh-chess/auth/auth.py serve
+Restart=always
+RestartSec=3
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/flosh-chess/auth
+ReadWritePaths=/var/lib/flosh-chess
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

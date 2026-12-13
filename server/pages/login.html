@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Flosh Chess – Anmelden</title>
+<style>
+  :root { --bg:#121212; --panel:#1b1b1b; --card:#232323; --edge:#0b0b0b; --txt:#f1f1f1; --mut:#9a9a9a; --y:#fcc62e; --y-edge:#b98a12; --red:#fa412d;
+          --mono:"Cascadia Mono","SF Mono",ui-monospace,Consolas,monospace; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+  body { display:grid; place-items:center; padding:20px;
+         background-image: linear-gradient(45deg,#161616 25%,transparent 25%,transparent 75%,#161616 75%), linear-gradient(45deg,#161616 25%,transparent 25%,transparent 75%,#161616 75%);
+         background-size:80px 80px; background-position:0 0,40px 40px; }
+  .box { width:min(420px,100%); background:var(--panel); border-radius:18px; padding:28px 26px 24px; box-shadow:0 6px 0 var(--edge), 0 30px 80px rgba(0,0,0,.6); }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.06em; font-size:20px; margin-bottom:4px; }
+  .brand b { color:var(--y); }
+  .brand svg { width:30px; height:30px; }
+  p.sub { color:var(--mut); margin:0 0 22px; }
+  label { display:block; font-size:12px; color:var(--mut); font-weight:600; letter-spacing:.06em; text-transform:uppercase; margin-bottom:6px; }
+  input { width:100%; background:#121212; color:var(--txt); border:2px solid #333; border-radius:12px; padding:13px 14px; font:700 16px var(--mono); letter-spacing:.06em; outline:0; text-transform:uppercase; }
+  input:focus { border-color:var(--y); }
+  button { width:100%; margin-top:16px; border:0; cursor:pointer; background:var(--y); color:#1a1a1a; font:700 16px "Segoe UI",system-ui,sans-serif; border-radius:12px; padding:13px; box-shadow:0 4px 0 var(--y-edge); transition:transform .08s, box-shadow .08s; }
+  button:active { transform:translateY(3px); box-shadow:0 1px 0 var(--y-edge); }
+  button:disabled { opacity:.6; cursor:wait; }
+  .err { color:var(--red); min-height:1.4em; margin:12px 0 0; font-size:14px; }
+  .hint { color:#777; font-size:12.5px; margin-top:16px; }
+</style>
+</head>
+<body>
+<form class="box" id="f">
+  <div class="brand">
+    <svg viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.04-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-1-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-2 2.5-3c1 0 1 3 1 3"/></g></svg>
+    <span>FLOSH <b>CHESS</b></span>
+  </div>
+  <p class="sub">Gib deinen Key ein, um die Analyse zu öffnen.</p>
+  <label for="key">Key</label>
+  <input id="key" autocomplete="off" spellcheck="false" placeholder="FLOSH-XXXX-XXXX-XXXX-XXXX" autofocus>
+  <button id="go">Anmelden</button>
+  <p class="err" id="err"></p>
+  <p class="hint">Ein Key funktioniert auf genau einem Gerät. Wenn du Browser oder Gerät wechselst, muss der Admin ihn zurücksetzen.</p>
+</form>
+<script>
+  const f = document.getElementById('f'), err = document.getElementById('err'), go = document.getElementById('go');
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    err.textContent = '';
+    go.disabled = true;
+    try {
+      const r = await fetch('/auth/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-FC': '1' },
+        body: JSON.stringify({ key: document.getElementById('key').value }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { err.textContent = d.error || 'Anmeldung fehlgeschlagen.'; return; }
+      const next = new URLSearchParams(location.search).get('next') || '/';
+      location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+    } catch {
+      err.textContent = 'Server nicht erreichbar.';
+    } finally {
+      go.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

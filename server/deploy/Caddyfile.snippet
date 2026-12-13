@@ -1,0 +1,25 @@
+# ── Flosh Chess (in /etc/caddy/Caddyfile UNTER die RoLibrary-Blöcke einfügen) ──
+# Seite nur mit gültigem Key; Login, Abmelden und Admin-Panel laufen direkt über den Auth-Dienst.
+chess.rolibrary.com {
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin-key.pem
+	import security_headers
+
+	@auth path /login /logout /auth/login /admin /admin/*
+	handle @auth {
+		reverse_proxy 127.0.0.1:8790 {
+			header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+			header_up X-Country {http.request.header.CF-IPCountry}
+		}
+	}
+
+	handle {
+		forward_auth 127.0.0.1:8790 {
+			uri /auth/check
+			header_up X-Real-IP {http.request.header.CF-Connecting-IP}
+			header_up X-Country {http.request.header.CF-IPCountry}
+		}
+		header Cache-Control "private, max-age=600"
+		root * /opt/flosh-chess/site
+		file_server
+	}
+}

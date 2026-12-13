@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Flosh Chess – Key-Panel</title>
+<style>
+  :root { --bg:#121212; --panel:#1b1b1b; --card:#232323; --card2:#2c2c2c; --line:#303030; --edge:#0b0b0b; --txt:#f1f1f1; --mut:#9a9a9a;
+          --y:#fcc62e; --y-edge:#b98a12; --g:#81b64c; --red:#fa412d; --org:#ffa459; --mono:"Cascadia Mono","SF Mono",ui-monospace,Consolas,monospace; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.45 "Segoe UI",system-ui,sans-serif; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; border:0; }
+  .muted { color:var(--mut); }
+  .mono { font-family:var(--mono); }
+  a.btn { color:var(--txt); text-decoration:none; }
+  td.mono { white-space:nowrap; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:10px; padding:9px 14px; font-weight:700; background:var(--card2); box-shadow:0 3px 0 var(--edge); transition:transform .08s; }
+  .btn:active { transform:translateY(2px); box-shadow:0 1px 0 var(--edge); }
+  .btn.y { background:var(--y); color:#1a1a1a; box-shadow:0 3px 0 var(--y-edge); }
+  .btn.sm { padding:5px 9px; font-size:12px; border-radius:8px; }
+  .btn.red { color:#ff8a7d; }
+  input, select { background:#121212; border:2px solid #333; border-radius:10px; padding:8px 10px; outline:0; }
+  input:focus, select:focus { border-color:var(--y); }
+
+  .top { display:flex; align-items:center; gap:12px; padding:14px 22px; }
+  .brand { font-weight:700; letter-spacing:.06em; font-size:18px; }
+  .brand b { color:var(--y); }
+  .tag { color:var(--mut); font-size:12px; padding:2px 10px; border:1px solid var(--line); border-radius:99px; }
+  .top .sp { flex:1; }
+  main { max-width:1280px; margin:0 auto; padding:0 22px 40px; display:grid; gap:16px; }
+  .card { background:var(--panel); border-radius:16px; padding:16px 18px; box-shadow:0 4px 0 var(--edge); }
+  .card h2 { margin:0 0 12px; font-size:16px; }
+
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .stat { background:var(--panel); border-radius:14px; padding:12px 16px; box-shadow:0 4px 0 var(--edge); }
+  .stat .n { font:800 26px var(--mono); }
+  .stat .l { color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+
+  .create { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+  .create label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mut); font-weight:600; }
+  .newkeys { margin-top:14px; background:#121212; border:2px dashed var(--y); border-radius:12px; padding:12px 14px; }
+  .newkeys pre { margin:6px 0 10px; font:700 14px/1.8 var(--mono); color:var(--y); white-space:pre-wrap; }
+
+  .tools { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
+  .tools input { flex:1; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:11.5px; color:var(--mut); text-transform:uppercase; letter-spacing:.06em; padding:6px 8px; border-bottom:1px solid var(--line); }
+  td { padding:8px; border-bottom:1px solid #262626; vertical-align:middle; }
+  tr:hover td { background:#1f1f1f; }
+  .badge { display:inline-block; font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:99px; }
+  .b-aktiv { background:#263a18; color:var(--g); }
+  .b-gesperrt { background:#3d1a16; color:#ff8a7d; }
+  .b-abgelaufen { background:#3a2c18; color:var(--org); }
+  .acts { display:flex; flex-wrap:wrap; gap:5px; }
+  .note { cursor:pointer; border-bottom:1px dashed #555; }
+  .empty { text-align:center; color:var(--mut); padding:20px; }
+
+  .login { max-width:380px; margin:12vh auto; }
+  .login input { width:100%; margin:6px 0 12px; }
+  .err { color:var(--red); min-height:1.3em; margin:8px 0 0; }
+
+  dialog { background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:16px; width:min(900px,94vw); padding:18px 20px; }
+  dialog::backdrop { background:rgba(0,0,0,.65); }
+  .log { max-height:60vh; overflow:auto; font-size:12.5px; }
+  .ev-login_ok, .ev-device_bound { color:var(--g); }
+  .ev-login_bad, .ev-login_other_device, .ev-admin_login_bad, .ev-login_revoked { color:#ff8a7d; }
+  .ev-ip_change { color:var(--org); }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(80px); background:#2b2b2b; border:1px solid #3a3a3a; padding:10px 16px; border-radius:10px; transition:.25s; opacity:0; font-weight:600; }
+  .toast.show { transform:translateX(-50%); opacity:1; }
+  @media (max-width:900px) { .stats { grid-template-columns:repeat(2,1fr); } .hide-sm { display:none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">FLOSH <b>CHESS</b></span><span class="tag">Key-Panel</span>
+  <span class="sp"></span>
+  <a class="btn sm" href="/" target="_blank" rel="noopener">Zur Analyse</a>
+  <button class="btn sm" id="logout" hidden>Abmelden</button>
+</header>
+
+<section class="card login" id="loginBox" hidden>
+  <h2>Admin-Anmeldung</h2>
+  <form id="loginForm">
+    <label class="muted" for="pw">Passwort</label>
+    <input type="password" id="pw" autocomplete="current-password" autofocus>
+    <button class="btn y" style="width:100%">Anmelden</button>
+    <p class="err" id="loginErr"></p>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <div class="stats">
+    <div class="stat"><div class="n" id="sTotal">0</div><div class="l">Keys gesamt</div></div>
+    <div class="stat"><div class="n" id="sActive">0</div><div class="l">Aktiv</div></div>
+    <div class="stat"><div class="n" id="sBound">0</div><div class="l">An Gerät gebunden</div></div>
+    <div class="stat"><div class="n" id="sOnline">0</div><div class="l">Aktiv letzte 24 h</div></div>
+  </div>
+
+  <section class="card">
+    <h2>Neue Keys erstellen</h2>
+    <form class="create" id="createForm">
+      <label>Anzahl <input type="number" id="cCount" value="1" min="1" max="500" style="width:90px"></label>
+      <label>Laufzeit
+        <select id="cDays">
+          <option value="1">1 Tag</option><option value="7">7 Tage</option><option value="30" selected>30 Tage</option>
+          <option value="90">90 Tage</option><option value="365">1 Jahr</option><option value="">Unbegrenzt</option>
+        </select>
+      </label>
+      <label style="flex:1;min-width:200px">Notiz (z.B. Name) <input id="cNote" maxlength="200" placeholder="optional"></label>
+      <button class="btn y">Erstellen</button>
+    </form>
+    <div class="newkeys" id="newKeys" hidden>
+      <b>Neue Keys</b> <span class="muted">– nur jetzt sichtbar, im Panel steht danach nur der Anfang.</span>
+      <pre id="newKeysList"></pre>
+      <button class="btn sm y" id="copyKeys">Alle kopieren</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="tools">
+      <h2 style="margin:0">Keys</h2>
+      <input id="search" placeholder="Suchen (Key-Anfang, Notiz, IP …)">
+      <select id="filter"><option value="">Alle</option><option>aktiv</option><option>gesperrt</option><option>abgelaufen</option></select>
+      <button class="btn sm" id="showLog">Gesamtes Log</button>
+    </div>
+    <table>
+      <thead><tr><th>Key</th><th>Notiz</th><th>Status</th><th>Läuft ab</th><th>Gerät</th><th class="hide-sm">Zuletzt</th><th class="hide-sm">IP</th><th class="hide-sm">Logins</th><th>Aktionen</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+
+<dialog id="logDlg">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><h2 style="margin:0;font-size:16px;flex:1" id="logTitle">Log</h2><button class="btn sm" id="logClose">Schließen</button></div>
+  <div class="log"><table><thead><tr><th>Zeit</th><th>Key</th><th>Ereignis</th><th>IP</th><th>Land</th><th>Browser</th></tr></thead><tbody id="logRows"></tbody></table></div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const fmt = t => t ? new Date(t * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '–';
+const ago = t => { if (!t) return '–'; const s = Date.now() / 1000 - t; if (s < 90) return 'gerade eben'; if (s < 3600) return Math.round(s / 60) + ' Min.'; if (s < 86400) return Math.round(s / 3600) + ' Std.'; return Math.round(s / 86400) + ' Tage'; };
+const EVENTS = { login_ok:'Anmeldung', login_bad:'Falscher Key', login_other_device:'Anderes Gerät abgewiesen', login_revoked:'Gesperrter Key', login_expired:'Abgelaufener Key',
+  device_bound:'An Gerät gebunden', ip_change:'IP gewechselt', admin_login_ok:'Admin angemeldet', admin_login_bad:'Admin: falsches Passwort',
+  admin_revoke:'Admin: gesperrt', admin_unrevoke:'Admin: entsperrt', admin_reset:'Admin: Gerät zurückgesetzt', admin_extend:'Admin: verlängert', admin_delete:'Admin: gelöscht', admin_note:'Admin: Notiz' };
+let KEYS = [];
+
+let toastT = 0;
+function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { credentials: 'same-origin' } : {
+    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-FC': '1' }, body: JSON.stringify(body),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(); throw new Error('login'); }
+  if (!r.ok) throw new Error(d.error || 'Fehler');
+  return d;
+}
+
+function showLogin() { $('app').hidden = true; $('logout').hidden = true; $('loginBox').hidden = false; $('pw').focus(); }
+function showApp() { $('loginBox').hidden = true; $('app').hidden = false; $('logout').hidden = false; load(); }
+
+$('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  $('loginErr').textContent = '';
+  try { await api('/admin/login', { password: $('pw').value }); $('pw').value = ''; showApp(); }
+  catch (err) { if (err.message !== 'login') $('loginErr').textContent = err.message; }
+};
+$('logout').onclick = async () => { await api('/admin/logout', {}).catch(() => {}); showLogin(); };
+
+async function load() {
+  const d = await api('/admin/api/keys');
+  KEYS = d.keys;
+  const day = d.now - 86400;
+  $('sTotal').textContent = KEYS.length;
+  $('sActive').textContent = KEYS.filter(k => k.status === 'aktiv').length;
+  $('sBound').textContent = KEYS.filter(k => k.device).length;
+  $('sOnline').textContent = KEYS.filter(k => k.last_seen && k.last_seen > day).length;
+  render();
+}
+
+function render() {
+  const q = $('search').value.trim().toLowerCase(), f = $('filter').value;
+  const list = KEYS.filter(k => (!f || k.status === f) &&
+    (!q || [k.prefix, k.note, k.last_ip, k.last_country].join(' ').toLowerCase().includes(q)));
+  $('rows').innerHTML = list.map(k => `
+    <tr data-id="${k.id}">
+      <td class="mono">${esc(k.prefix)}…</td>
+      <td><span class="note" data-act="note" title="Klicken zum Ändern">${esc(k.note) || '<span class="muted">–</span>'}</span></td>
+      <td><span class="badge b-${k.status}">${k.status}</span></td>
+      <td>${k.expires ? fmt(k.expires) : '<span class="muted">unbegrenzt</span>'}</td>
+      <td>${k.device ? 'gebunden <span class="muted">' + ago(k.device_bound) + '</span>' : '<span class="muted">frei</span>'}</td>
+      <td class="hide-sm">${ago(k.last_seen)}</td>
+      <td class="hide-sm mono">${esc(k.last_ip || '–')} ${k.last_country ? '<span class="muted">' + esc(k.last_country) + '</span>' : ''}</td>
+      <td class="hide-sm">${k.logins}</td>
+      <td><div class="acts">
+        ${k.device ? '<button class="btn sm" data-act="reset" title="Key wird frei für ein neues Gerät">Gerät lösen</button>' : ''}
+        <button class="btn sm" data-act="extend">+30 Tage</button>
+        ${k.status === 'gesperrt' ? '<button class="btn sm" data-act="unrevoke">Entsperren</button>' : '<button class="btn sm red" data-act="revoke">Sperren</button>'}
+        <button class="btn sm" data-act="log">Log</button>
+        <button class="btn sm red" data-act="delete" title="Löschen">✕</button>
+      </div></td>
+    </tr>`).join('') || '<tr><td colspan="9" class="empty">Keine Keys.</td></tr>';
+}
+$('search').oninput = render;
+$('filter').onchange = render;
+
+$('rows').onclick = async e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const id = +b.closest('tr').dataset.id, act = b.dataset.act, k = KEYS.find(x => x.id === id);
+  try {
+    if (act === 'log') return openLog(id, k.prefix);
+    if (act === 'delete' && !confirm(`Key ${k.prefix}… endgültig löschen?`)) return;
+    if (act === 'revoke' && !confirm(`Key ${k.prefix}… sperren? Wer ihn nutzt, wird sofort abgemeldet.`)) return;
+    let body = {};
+    if (act === 'note') { const n = prompt('Notiz:', k.note); if (n === null) return; body = { note: n }; }
+    if (act === 'extend') body = { days: 30 };
+    await api(`/admin/api/keys/${id}/${act}`, body);
+    toast({ reset: 'Gerät gelöst', revoke: 'Gesperrt', unrevoke: 'Entsperrt', extend: 'Um 30 Tage verlängert', delete: 'Gelöscht', note: 'Notiz gespeichert' }[act]);
+    load();
+  } catch (err) { if (err.message !== 'login') toast(err.message); }
+};
+
+$('createForm').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const d = await api('/admin/api/keys', { count: +$('cCount').value || 1, days: $('cDays').value, note: $('cNote').value });
+    $('newKeysList').textContent = d.keys.join('\n');
+    $('newKeys').hidden = false;
+    toast(d.keys.length + ' Key(s) erstellt');
+    load();
+  } catch (err) { if (err.message !== 'login') toast(err.message); }
+};
+$('copyKeys').onclick = async () => {
+  try { await navigator.clipboard.writeText($('newKeysList').textContent); toast('Kopiert'); } catch { toast('Kopieren nicht möglich'); }
+};
+
+async function openLog(id, prefix) {
+  const d = await api('/admin/api/log' + (id ? '?key=' + id : ''));
+  $('logTitle').textContent = id ? `Log für ${prefix}…` : 'Gesamtes Log (letzte 300)';
+  $('logRows').innerHTML = d.log.map(l => `<tr>
+    <td>${fmt(l.ts)}</td><td class="mono">${l.prefix ? esc(l.prefix) + '…' : '–'}</td>
+    <td class="ev-${esc(l.event)}">${esc(EVENTS[l.event] || l.event)}</td>
+    <td class="mono">${esc(l.ip || '–')}</td><td>${esc(l.country || '')}</td>
+    <td class="muted" title="${esc(l.ua)}">${esc((l.ua || '').slice(0, 50))}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Leer.</td></tr>';
+  $('logDlg').showModal();
+}
+$('showLog').onclick = () => openLog(null).catch(err => { if (err.message !== 'login') toast(err.message); });
+$('logClose').onclick = () => $('logDlg').close();
+
+fetch('/admin/api/me', { credentials: 'same-origin' }).then(r => r.json()).then(d => d.admin ? showApp() : showLogin()).catch(showLogin);
+</script>
+</body>
+</html>
