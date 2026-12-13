@@ -3,14 +3,30 @@
 
 export class Engine {
   constructor(url = 'engine/stockfish.js') {
-    this.worker = new Worker(url);
+    this.url = url;
+    this.onReady = null;
+    this.onCrash = null;  // (job) -> Engine ist abgestürzt und wurde neu gestartet
+    this._start();
+  }
+
+  _start() {
+    this.worker = new Worker(this.url);
     this.worker.onmessage = e => this._line(String(e.data));
-    this.worker.onerror = e => console.error('Stockfish-Fehler', e);
+    this.worker.onerror = e => { console.error('Stockfish-Fehler', e); this._crash(); };
     this.ready = false;
     this.cur = null;      // laufender Auftrag
     this.pending = null;  // wartender Auftrag
-    this.onReady = null;
     this._send('uci');
+  }
+
+  /** Worker ist abgestürzt: neu starten, laufende Aufträge beenden */
+  _crash() {
+    const job = this.cur, pend = this.pending;
+    this.worker.terminate();
+    this._start();
+    if (job && job.onDone) job.onDone(null);
+    if (pend && pend.onDone) pend.onDone(null);
+    if (this.onCrash) this.onCrash(job);
   }
 
   _send(cmd) { this.worker.postMessage(cmd); }

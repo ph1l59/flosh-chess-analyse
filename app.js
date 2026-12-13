@@ -57,6 +57,25 @@ const board = new Board({
 
 const engine = new Engine();
 engine.onReady = () => analyzeCurrent();
+let crashedFen = null;   // Stellung, an der Stockfish abgestürzt ist – nicht erneut versuchen
+engine.onCrash = job => {
+  if (job) crashedFen = job.fen;
+  toast('Stockfish kann diese Stellung nicht analysieren');
+};
+
+/** Unmögliches Material (mehr umgewandelte Figuren als fehlende Bauern) – daran stürzt Stockfish ab */
+function materialError(fen) {
+  const pos = fen.split(' ')[0];
+  const n = ch => pos.split(ch).length - 1;
+  for (const [white, name] of [[true, 'Weiß'], [false, 'Schwarz']]) {
+    const c = ch => n(white ? ch.toUpperCase() : ch);
+    const pawns = c('p');
+    const extra = Math.max(0, c('q') - 1) + Math.max(0, c('r') - 2) + Math.max(0, c('b') - 2) + Math.max(0, c('n') - 2);
+    if (pawns > 8) return `${name} hat mehr als 8 Bauern.`;
+    if (extra > 8 - pawns) return `${name} hat zu viele Figuren (mehr Umwandlungen als fehlende Bauern).`;
+  }
+  return '';
+}
 
 let maia = null;
 function ensureMaia() {
@@ -261,6 +280,13 @@ function analyzeCurrent() {
     $('lines').innerHTML = over ? '' : '<div class="line-msg">Engine ist aus (Einstellungen ⚙).</div>';
     renderBest(over ? { over: over.text, line: over } : { off: true });
     setEvalBar(over || bestKnownLine());
+    return;
+  }
+  if (cur.fen === crashedFen) {
+    engine.stop();
+    setRunning(false);
+    $('lines').innerHTML = '<div class="line-msg">Stockfish kann diese Stellung nicht analysieren.</div>';
+    renderBest({ over: 'Keine Analyse' });
     return;
   }
   if (!engine.ready) return;
@@ -489,6 +515,8 @@ function loadFen(fen) {
   while (p.length < 6) p.push(['w', '-', '-', '0', '1'][p.length - 1]);
   const v = new Chess().validate_fen(p.join(' '));
   if (!v.valid) throw new Error('Ungültige FEN: ' + v.error);
+  const me = materialError(p[0]);
+  if (me) throw new Error(me);
   root = makeNode(p.join(' '));
   headers = {};
   setPlayers('Weiß', 'Schwarz');
@@ -700,6 +728,8 @@ function validateEditor(fen) {
   if (kings('w') !== 1) return 'Weiß braucht genau einen König.';
   if (kings('b') !== 1) return 'Schwarz braucht genau einen König.';
   for (const [sq, p] of ED.pos) if (p.type === 'p' && (sq[1] === '1' || sq[1] === '8')) return `Bauer auf ${sq} ist nicht erlaubt.`;
+  const me = materialError(fen);
+  if (me) return me;
   const v = new Chess().validate_fen(fen);
   if (!v.valid) return v.error;
   const other = fen.replace(/ [wb] /, ED.turn === 'w' ? ' b ' : ' w ');
