@@ -97,9 +97,9 @@ body.no-coords .sq .coord { display: none; }
 .promo { position: absolute; z-index: 20; display: flex; flex-direction: column; background: #fff; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.5); overflow: hidden; }
 .promo[hidden] { display: none; }   /* sonst überschreibt display:flex das hidden */
 .promo button { position: relative; background: #fff; width: 100%; aspect-ratio: 1; }
-.promo button.best { background: #fff3c9; box-shadow: inset 0 0 0 4px var(--y); }
-.promo button.best::before { content: "★"; position: absolute; left: 7px; top: 3px; color: #b98a12; font-size: calc(var(--bs) / 45); }
-.promo .pev { position: absolute; right: 5px; bottom: 4px; font: 800 calc(var(--bs) / 62) var(--mono); color: #1a1a1a; background: rgba(255,255,255,.85); border-radius: 4px; padding: 0 3px; }
+.promo button.rec { background: #fff3c9; box-shadow: inset 0 0 0 4px var(--y); }
+.promo button.rec::before { content: "★"; position: absolute; left: 7px; top: 3px; color: #b98a12; font-size: calc(var(--bs) / 45); }
+.promo .pev { position: absolute; right: 5px; bottom: 4px; font: 800 calc(var(--bs) / 48) var(--mono); color: #1a1a1a; background: rgba(255,255,255,.85); border-radius: 4px; padding: 0 3px; }
 .promo .pev:empty { display: none; }
 .promo button:hover { background: #e6e6e6; }
 .promo img { width: 100%; height: 100%; display: block; }

@@ -282,7 +282,7 @@ export class Board {
       if (this.onPromoOpen) this.onPromoOpen(from, to, ({ best, scores = {} }) => {
         if (this._promoToken !== token || el.hidden) return;
         for (const b of el.children) {
-          b.classList.toggle('best', b.dataset.t === best);
+          b.classList.toggle('rec', b.dataset.t === best);
           b.title = b.dataset.t === best ? 'Empfehlung von Stockfish' : '';
           b.querySelector('.pev').textContent = scores[b.dataset.t] || '';
         }
