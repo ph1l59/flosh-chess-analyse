@@ -53,6 +53,7 @@ const board = new Board({
   getDests: sq => new Chess(cur.fen).moves({ square: sq, verbose: true }).map(m => m.to),
   turn: () => cur.fen.split(' ')[1],
   onEdit: ev => editAction(ev),
+  onPromoOpen: (from, to, mark) => advisePromotion(from, to, mark),
 });
 
 const engine = new Engine();
@@ -485,6 +486,40 @@ function setHuman(on) {
   updateHuman();
 }
 
+// ── Umwandlung: welche Figur empfiehlt Stockfish? ─────────────────────────
+/** 'wq' für "e7e8q", sonst null */
+function promoPiece(uci) { return uci[4] ? cur.fen.split(' ')[1] + uci[4] : null; }
+
+let promoEngine = null, promoSeq = 0;
+async function advisePromotion(from, to, mark) {
+  if (!S.engineOn) return;
+  const seq = ++promoSeq, fen = cur.fen, white = fen.split(' ')[1] === 'w';
+  // Sofort: was die laufende Analyse für diesen Zug schon weiß
+  const known = S.engineLines.find(l => l && l.pv[0] && l.pv[0].slice(0, 4) === from + to);
+  let best = known ? known.pv[0][4] : null;
+  if (best) mark({ best });
+  // Dann jede der vier Figuren kurz durchrechnen
+  promoEngine ||= new Engine();
+  const scores = {}, value = {};
+  for (const t of ['q', 'n', 'r', 'b']) {
+    const c = new Chess(fen);
+    if (!c.move({ from, to, promotion: t })) continue;
+    const over = gameOverLine(c.fen());
+    const job = over ? null : await promoEngine.evaluate(c.fen(), 14, 1);
+    if (seq !== promoSeq) return;
+    const line = over || (job && job.lines[0]);
+    if (!line) continue;
+    scores[t] = over && over.cp === 0 ? '½' : over ? '#' : scoreText(line);
+    let v = line.cp ?? 0;
+    if (line.mate != null) v = over ? (line.mateWinner === 'w' ? 1e6 : -1e6) : Math.sign(line.mate) * (1e5 - Math.abs(line.mate));
+    value[t] = white ? v : -v;
+    mark({ best, scores });
+  }
+  // Die tiefere Hauptanalyse hat Vorrang; bei Gleichstand gewinnt die Dame (steht zuerst)
+  if (!best) best = Object.keys(value).reduce((a, t) => (a === null || value[t] > value[a] ? t : a), null);
+  mark({ best, scores });
+}
+
 // ── Pfeile ────────────────────────────────────────────────────────────────
 function drawArrows() {
   const list = [];
@@ -492,7 +527,7 @@ function drawArrows() {
     if (S.humanOn && S.human && S.human.moves) {
       S.human.moves.slice(0, 3).forEach((m, k) => {
         if (k > 0 && m.p < 0.04) return;
-        list.push({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), color: ARROW_BLUE[k], opacity: 0.9 - k * 0.12, label: k + 1, ink: '#06213a' });
+        list.push({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), color: ARROW_BLUE[k], opacity: 0.9 - k * 0.12, label: k + 1, ink: '#06213a', promo: promoPiece(m.uci) });
       });
     } else if (S.engineOn) {
       const seen = new Set();
@@ -500,7 +535,7 @@ function drawArrows() {
         const u = l && l.pv[0];
         if (!u || seen.has(u.slice(0, 4))) return;
         seen.add(u.slice(0, 4));
-        list.push({ from: u.slice(0, 2), to: u.slice(2, 4), color: ARROW_GREEN[k], opacity: 0.92 - k * 0.1, label: k + 1 });
+        list.push({ from: u.slice(0, 2), to: u.slice(2, 4), color: ARROW_GREEN[k], opacity: 0.92 - k * 0.1, label: k + 1, promo: promoPiece(u) });
       });
     }
   }

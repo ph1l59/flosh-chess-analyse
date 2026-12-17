@@ -9,6 +9,7 @@ export class Board {
    *  onMove(from, to, promotion)  -> Zug ausführen
    *  getDests(square) -> Array der Zielfelder (legal) für die Figur auf square, oder []
    *  turn() -> 'w' | 'b'
+   *  onPromoOpen(from, to, mark) -> Auswahl offen; mark({best, scores}) hebt die empfohlene Figur hervor
    *  onEdit({type: 'place'|'remove'|'move', sq, from, to}) -> nur im Editor-Modus
    */
   constructor(opt) {
@@ -120,6 +121,11 @@ export class Board {
         .map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
       body += `<g opacity="${a.opacity ?? .85}"><path d="${d}" stroke="${a.color}" stroke-width="${w}" fill="none" stroke-linejoin="miter"/><polygon points="${head}" fill="${a.color}"/></g>`;
 
+      if (a.promo) {   // Umwandlung: empfohlene Figur am Zielfeld
+        const cx = x2 + 24, cy = y2 - 24;
+        labels += `<g class="promo-tip"><circle cx="${cx}" cy="${cy}" r="25" fill="#fff" stroke="#fcc62e" stroke-width="5"/>` +
+          `<image href="${PIECE_IMG(a.promo[0], a.promo[1])}" x="${cx - 20}" y="${cy - 20}" width="40" height="40"/></g>`;
+      }
       if (a.label != null) {
         const [lx, ly] = knight ? pts[1] : [(x1 + bx) / 2, (y1 + by) / 2];
         const ink = a.ink || '#10200a';
@@ -230,7 +236,7 @@ export class Board {
     this.selected = null;
     const lastRank = to[1] === '8' || to[1] === '1';
     if (p && p.type === 'p' && lastRank) {
-      this._askPromotion(p.color, to).then(piece => {
+      this._askPromotion(p.color, to, from).then(piece => {
         if (piece) this.onMove(from, to, piece);
         else this.render(this.state);
       });
@@ -239,7 +245,7 @@ export class Board {
     }
   }
 
-  _askPromotion(color, to) {
+  _askPromotion(color, to, from) {
     return new Promise(resolve => {
       const el = this.promoEl;
       const [cx] = this.center(to);
@@ -260,7 +266,8 @@ export class Board {
       for (const t of order) {
         const b = document.createElement('button');
         b.type = 'button';
-        b.innerHTML = `<img src="${PIECE_IMG(color, t)}" alt="${t}">`;
+        b.dataset.t = t;
+        b.innerHTML = `<img src="${PIECE_IMG(color, t)}" alt="${t}"><span class="pev"></span>`;
         b.onclick = ev => {
           ev.stopPropagation();
           el.hidden = true;
@@ -271,6 +278,15 @@ export class Board {
       }
       el.hidden = false;
       setTimeout(() => document.addEventListener('pointerdown', cancel, true), 0);
+      const token = this._promoToken = {};
+      if (this.onPromoOpen) this.onPromoOpen(from, to, ({ best, scores = {} }) => {
+        if (this._promoToken !== token || el.hidden) return;
+        for (const b of el.children) {
+          b.classList.toggle('best', b.dataset.t === best);
+          b.title = b.dataset.t === best ? 'Empfehlung von Stockfish' : '';
+          b.querySelector('.pev').textContent = scores[b.dataset.t] || '';
+        }
+      });
     });
   }
 }

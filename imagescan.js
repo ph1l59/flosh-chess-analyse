@@ -65,7 +65,7 @@ function shapeFeatures(mask) {
     if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
   const L = new Float32Array(GRID), R = new Float32Array(GRID);
-  if (x1 < 0) return { w: 0, h: 0, area: 0, L, R };
+  if (x1 < 0) return { w: 0, h: 0, area: 0, L, R, asym: 0 };
   const bw = x1 - x0 + 1, bh = y1 - y0 + 1, cx = (x0 + x1) / 2;
   for (let i = 0; i < GRID; i++) {
     const y = Math.min(y1, Math.round(y0 + (i + 0.5) * bh / GRID));
@@ -74,7 +74,17 @@ function shapeFeatures(mask) {
     L[i] = l < 0 ? 0 : (cx - l) / bh;
     R[i] = r < 0 ? 0 : (r - cx) / bh;
   }
-  return { w: bw / CELL, h: bh / CELL, area: area / (CELL * CELL), L, R };
+  // Unsymmetrie: wie weit die Zeilenmitte von der Achse abweicht. Nur der mittlere Bereich,
+  // weil die ausgeblendeten Koordinaten-Ecken sonst selbst unsymmetrisch wirken.
+  const mids = [];
+  for (let y = Math.max(y0, Math.ceil(CELL * 0.24)); y <= Math.min(y1, Math.floor(CELL * 0.75)); y++) {
+    let l = -1, r = -1;
+    for (let x = x0; x <= x1; x++) if (mask[y * CELL + x]) { if (l < 0) l = x; r = x; }
+    if (l >= 0) mids.push((l + r) / 2);
+  }
+  const axis = median(mids);
+  const asym = mids.length ? mids.reduce((s, v) => s + Math.abs(v - axis), 0) / mids.length / bh : 0;
+  return { w: bw / CELL, h: bh / CELL, area: area / (CELL * CELL), L, R, asym };
 }
 
 /** Umriss-Abstand; Springer dürfen in beide Richtungen schauen */
@@ -218,9 +228,11 @@ function analyzeSquare(d, stride, ox, oy, erode = 2) {
   const f = shapeFeatures(mask);
   // Figur = genug Fläche in der Mitte und hoch genug (Pfeil-Nummern, Punkte usw. sind kleiner)
   const occupied = inCenter / centerN > 0.12 && f.h >= 0.38 && f.area >= 0.07;
-  let bright = 0;
+  let bright = 0, tinted = 0;
+  const i0 = Math.ceil(N * 0.26), i1 = Math.floor(N * 0.74);   // nur die Feldmitte, ohne Koordinaten
+  for (let y = i0; y < i1; y++) for (let x = i0; x < i1; x++) if (cls[y * N + x] === 2) tinted++;
   for (const v of pl) if (v > 165) bright++;
-  return { occupied, mask, lum: median(pl), bright: pl.length ? bright / pl.length : 0, bgLum: bg[0] * 0.3 + bg[1] * 0.59 + bg[2] * 0.11 };
+  return { occupied, mask, tint: tinted / (N * N), lum: median(pl), bright: pl.length ? bright / pl.length : 0, bgLum: bg[0] * 0.3 + bg[1] * 0.59 + bg[2] * 0.11 };
 }
 
 // ── 3) Ausrichtung aus den Koordinaten (1–8, a–h) lesen ────────────────────
@@ -342,6 +354,7 @@ function readOrientation(bmp, bx, by, bs) {
  * @returns {Promise<{position: Map<string,{color,type}>, flipped: boolean, pieces: number}>}
  */
 export async function scanImage(blob) {
+  const wa = 0.6, t1 = 0.01, tint = 0.015;   // Gewicht und Schwelle der Unsymmetrie, erlaubter Anteil Farbe
   const tpl = await loadTemplates();
   const bmp = await createImageBitmap(blob);
 
@@ -392,6 +405,10 @@ export async function scanImage(blob) {
       const d = contourDist(x, t) + 0.5 * Math.abs(rel - t.rel);
       if (byType[t.type] === undefined || d < byType[t.type]) byType[t.type] = d;
     }
+    // Der Springer ist die einzige unsymmetrische Figur
+    // (liegt ein farbiger Pfeil darüber, wirkt jede Figur schief -> dann zählt nur "symmetrisch = kein Springer")
+    const skew = Math.max(-1, Math.min(x.tint > tint ? 0 : 1, (x.asym - t1) / t1));
+    for (const t of TYPES) byType[t] += wa * Math.max(0, t === 'n' ? -skew : skew);
     x.scores = Object.entries(byType).map(([type, d]) => ({ type, d })).sort((p, q) => p.d - q.d);
     x.type = x.scores[0].type;
   }
