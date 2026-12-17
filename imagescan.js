@@ -160,7 +160,7 @@ function median(arr) {
   return a[a.length >> 1];
 }
 
-function analyzeSquare(d, stride, ox, oy) {
+function analyzeSquare(d, stride, ox, oy, erode = 2) {
   const N = CELL, px = (x, y) => ((oy + y) * stride + ox + x) * 4;
   // Hintergrundfarbe aus einem Ring am Feldrand
   const rs = [], gs = [], bs = [];
@@ -210,7 +210,9 @@ function analyzeSquare(d, stride, ox, oy) {
   keepLargest(mask);          // Reste von Ziffern, Pfeil-Nummern usw. weg
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const j = y * N + x;
-    if (mask[j]) pl.push(lums[j]);
+    // Farbe nur aus dem Inneren lesen: dunkle Umrisse gibt es bei beiden Farben
+    if (mask[j] && x >= erode && y >= erode && x < N - erode && y < N - erode &&
+        mask[j - erode] && mask[j + erode] && mask[j - erode * N] && mask[j + erode * N]) pl.push(lums[j]);
     if (x > N * 0.3 && x < N * 0.7 && y > N * 0.25 && y < N * 0.85) { centerN++; inCenter += mask[j]; }
   }
   const f = shapeFeatures(mask);
@@ -257,7 +259,6 @@ export async function scanImage(blob) {
   if (cells.length < 2) throw new Error('Auf dem Bild wurden keine Figuren erkannt.');
   if (cells.length > 32) throw new Error('Das sieht nicht wie ein Schachbrett aus.');
 
-  // Farbe: helle oder dunkle Füllung
   // Farbe: Anteil heller Pixel; Schwelle in der größten Lücke zwischen den Werten (sonst 0.3)
   const br = cells.map(x => x.bright).sort((a, b) => a - b);
   let cut = 0.3, gap = 0;
@@ -280,6 +281,7 @@ export async function scanImage(blob) {
     x.scores = Object.entries(byType).map(([type, d]) => ({ type, d })).sort((p, q) => p.d - q.d);
     x.type = x.scores[0].type;
   }
+  for (const col of ['w', 'b']) assignByGroups(cells.filter(x => x.color === col));
 
   // Ausrichtung: stehen die weißen Figuren oben, ist das Bild aus Sicht von Schwarz
   const avg = col => { const l = cells.filter(x => x.color === col); return l.length ? l.reduce((s, x) => s + x.r, 0) / l.length : 3.5; };
@@ -293,6 +295,65 @@ export async function scanImage(blob) {
   const position = new Map();
   for (const x of cells) position.set(x.sq, { color: x.color, type: x.type });
   return { position, flipped, pieces: cells.length };
+}
+
+/**
+ * Gleiche Formen gemeinsam zuordnen: In einem Bild sehen alle Läufer gleich aus, alle Bauern auch.
+ * Erst gleiche Figuren gruppieren, dann die Typen so verteilen, dass es insgesamt am besten passt
+ * (verschiedene Gruppen = verschiedene Typen, Bauern am kleinsten, ein König, kein Bauer auf der Randreihe).
+ */
+function assignByGroups(mine, same = 0.08, dup = 0.12, tall = 1.5) {
+  if (mine.length < 2) return;
+  const dist = (a, b) => contourDist(a, b) + Math.abs(a.h - b.h);
+  const groups = [];
+  for (const x of mine) {
+    let best = null, bd = same;
+    for (const g of groups) { const d = dist(x, g[0]); if (d < bd) { bd = d; best = g; } }
+    if (best) best.push(x); else groups.push([x]);
+  }
+  while (groups.length > 6) {          // mehr als 6 Formen: die ähnlichsten zusammenlegen
+    let m = [0, 1, Infinity];
+    for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+      const d = dist(groups[i][0], groups[j][0]);
+      if (d < m[2]) m = [i, j, d];
+    }
+    const [g] = groups.splice(m[1], 1);
+    groups[m[0]] = groups[m[0]].concat(g).sort((a, b) => a.scores[0].d - b.scores[0].d);
+  }
+  const G = groups.map(g => {
+    const cost = {};
+    for (const t of TYPES) {
+      cost[t] = g.reduce((s, x) => s + x.scores.find(q => q.type === t).d, 0) / g.length * Math.sqrt(g.length);
+      if (t === 'k') cost[t] += (g.length - 1);
+      else if (t === 'q') cost[t] += Math.max(0, g.length - 1) * 0.1;
+      else if (t !== 'p') cost[t] += Math.max(0, g.length - 2) * 0.1;
+      else cost[t] += Math.max(0, g.length - 8) + (g.some(x => x.r === 0 || x.r === 7) ? 2 : 0);
+    }
+    return { cost, h: median(g.map(x => x.h)) };
+  });
+  let best = null;
+  const pick = [];
+  const walk = (i, sum) => {
+    if (best && sum >= best.sum) return;
+    if (i === G.length) {
+      let total = sum;
+      if (!pick.includes('k')) total += 0.5;
+      // Bauern dürfen nicht höher sein als andere Figuren
+      for (let a = 0; a < G.length; a++) if (pick[a] === 'p') {
+        for (let b = 0; b < G.length; b++) if (pick[b] !== 'p') total += Math.max(0, G[a].h - G[b].h) * tall;
+      }
+      if (!best || total < best.sum) best = { sum: total, pick: [...pick] };
+      return;
+    }
+    for (const t of TYPES) {
+      const again = pick.includes(t) ? dup : 0;
+      pick.push(t);
+      walk(i + 1, sum + G[i].cost[t] + again);
+      pick.pop();
+    }
+  };
+  walk(0, 0);
+  groups.forEach((g, i) => { for (const x of g) x.type = best.pick[i]; });
 }
 
 /** Genau ein König pro Farbe, keine Bauern auf der 1./8. Reihe */
