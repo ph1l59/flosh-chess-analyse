@@ -848,8 +848,16 @@ async function handleImage(blob) {
     openEditor(res.position, {
       turn: res.flipped ? 'b' : 'w',
       flipped: res.flipped,
-      note: `${res.pieces} Figuren erkannt – bitte prüfen`,
+      note: res.sure ? `${res.pieces} Figuren erkannt – bitte prüfen`
+        : `${res.pieces} Figuren erkannt. Keine Koordinaten im Bild: Ausrichtung geschätzt, sonst „Spiegeln“`,
     });
+    // Wäre die Stellung so unmöglich (falsche Seite im Schach), die andere Seite ziehen lassen
+    if (validateEditor(editorFen())) {
+      const t = ED.turn;
+      ED.turn = t === 'w' ? 'b' : 'w';
+      if (validateEditor(editorFen())) ED.turn = t;
+      renderEditor();
+    }
     toast('Bild erkannt – prüf die Stellung und klick auf „Analysieren“');
   } catch (err) {
     toast(err.message || 'Bild konnte nicht gelesen werden');

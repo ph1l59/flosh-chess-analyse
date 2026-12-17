@@ -223,6 +223,120 @@ function analyzeSquare(d, stride, ox, oy, erode = 2) {
   return { occupied, mask, lum: median(pl), bright: pl.length ? bright / pl.length : 0, bgLum: bg[0] * 0.3 + bg[1] * 0.59 + bg[2] * 0.11 };
 }
 
+// ── 3) Ausrichtung aus den Koordinaten (1–8, a–h) lesen ────────────────────
+const GW = 12, GH = 16;      // Raster für den Zeichenvergleich
+let glyphs = null;
+
+/** Zeichen in ein festes Raster bringen; Seitenverhältnis getrennt merken */
+function glyphGrid(on, w, x0, y0, x1, y1) {
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, g = new Float32Array(GW * GH);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const ax = x0 + Math.floor(gx * bw / GW), bx = Math.max(ax + 1, x0 + Math.floor((gx + 1) * bw / GW));
+    const ay = y0 + Math.floor(gy * bh / GH), by = Math.max(ay + 1, y0 + Math.floor((gy + 1) * bh / GH));
+    let s = 0, n = 0;
+    for (let y = ay; y < by; y++) for (let x = ax; x < bx; x++) { s += on[y * w + x]; n++; }
+    g[gy * GW + gx] = s / n;
+  }
+  return { g, ratio: bw / bh };
+}
+
+/** Vergleichszeichen in mehreren Schriften */
+function loadGlyphs() {
+  if (glyphs) return glyphs;
+  glyphs = {};
+  const N = 72, cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  for (const f of ['400 48px Arial', '700 48px Arial', '600 48px "Segoe UI"', '700 48px Verdana', '400 48px sans-serif', '600 48px monospace']) {
+    for (const ch of '12345678abcdefgh') {
+      ctx.clearRect(0, 0, N, N);
+      ctx.font = f;
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(ch, 14, 54);
+      const d = ctx.getImageData(0, 0, N, N).data, on = new Uint8Array(N * N);
+      let x0 = N, y0 = N, x1 = -1, y1 = -1;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (d[(y * N + x) * 4 + 3] > 110) {
+        on[y * N + x] = 1;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      if (x1 >= 0) (glyphs[ch] ||= []).push(glyphGrid(on, N, x0, y0, x1, y1));
+    }
+  }
+  return glyphs;
+}
+
+function glyphSim(a, ch) {
+  let best = 0;
+  for (const t of loadGlyphs()[ch]) {
+    let i = 0, u = 0;
+    for (let k = 0; k < a.g.length; k++) { i += Math.min(a.g[k], t.g[k]); u += Math.max(a.g[k], t.g[k]); }
+    best = Math.max(best, i / u - 0.6 * Math.abs(a.ratio - t.ratio));
+  }
+  return best;
+}
+
+/** Ein einzelnes kleines Zeichen in einer Feldecke suchen (null, wenn keins da ist) */
+function cornerGlyph(d, N, right, bottom) {
+  const B = Math.round(N * 0.3), m = Math.round(N * 0.02), px = [];
+  for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) {
+    const i = ((bottom ? N - B + y : y) * N + (right ? N - B + x : x)) * 4;
+    px.push([d[i], d[i + 1], d[i + 2]]);
+  }
+  const bg = [0, 1, 2].map(c => median(px.map(p => p[c])));
+  const dist = px.map(p => Math.hypot(p[0] - bg[0], p[1] - bg[1], p[2] - bg[2]));
+  const lab = new Int32Array(B * B), hits = [];
+  for (let s = 0, id = 0; s < B * B; s++) {
+    if (lab[s] || dist[s] < 22) continue;
+    id++;
+    let x0 = B, y0 = B, x1 = -1, y1 = -1, top = 0;
+    const st = [s], list = [];
+    lab[s] = id;
+    while (st.length) {
+      const j = st.pop(), x = j % B, y = (j / B) | 0;
+      list.push(j);
+      top = Math.max(top, dist[j]);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (const q of [x > 0 ? j - 1 : -1, x < B - 1 ? j + 1 : -1, j - B, j + B]) {
+        if (q >= 0 && q < B * B && !lab[q] && dist[q] >= 22) { lab[q] = id; st.push(q); }
+      }
+    }
+    const h = y1 - y0 + 1, w = x1 - x0 + 1;
+    // Figuren, Feldkanten und runde Brettecken berühren den Rand des Ausschnitts, Zeichen nicht
+    if (x0 <= m || y0 <= m || x1 >= B - 1 - m || y1 >= B - 1 - m) continue;
+    if (h < N * 0.07 || h > N * 0.26 || w < N * 0.02 || w > N * 0.22) continue;
+    const on = new Uint8Array(B * B);
+    for (const j of list) if (dist[j] > top * 0.45) on[j] = 1;
+    hits.push({ n: list.length, glyph: glyphGrid(on, B, x0, y0, x1, y1) });
+  }
+  return hits.length === 1 ? hits[0].glyph : null;
+}
+
+/** null = keine (eindeutigen) Koordinaten gefunden */
+function readOrientation(bmp, bx, by, bs) {
+  const N = 160, cv = document.createElement('canvas');
+  cv.width = cv.height = N;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  const cell = (r, c) => {
+    ctx.drawImage(bmp, bx + c * bs / 8, by + r * bs / 8, bs / 8, bs / 8, 0, 0, N, N);
+    return ctx.getImageData(0, 0, N, N).data;
+  };
+  let best = null;
+  const tryLine = (cellAt, right, bottom, white, black) => {
+    let diff = 0, n = 0, fit = 0;
+    for (let i = 0; i < 8; i++) {
+      const g = cornerGlyph(cellAt(i), N, right, bottom);
+      if (!g) continue;
+      const w = glyphSim(g, white[i]), b = glyphSim(g, black[i]);
+      diff += w - b; fit += Math.max(w, b); n++;
+    }
+    if (n >= 3 && fit / n > 0.45 && Math.abs(diff) / n > 0.06 && (!best || Math.abs(diff) > Math.abs(best.diff))) best = { diff, n, fit: fit / n };
+  };
+  for (const c of [0, 7]) for (const right of [false, true]) for (const bottom of [false, true]) tryLine(i => cell(i, c), right, bottom, '87654321', '12345678');
+  for (const r of [7, 0]) for (const right of [false, true]) for (const bottom of [false, true]) tryLine(i => cell(r, i), right, bottom, 'abcdefgh', 'hgfedcba');
+  return best && { flipped: best.diff < 0, ...best };
+}
+
 /**
  * Stellung aus Bild-Blob lesen.
  * @returns {Promise<{position: Map<string,{color,type}>, flipped: boolean, pieces: number}>}
@@ -283,9 +397,11 @@ export async function scanImage(blob) {
   }
   for (const col of ['w', 'b']) assignByGroups(cells.filter(x => x.color === col));
 
-  // Ausrichtung: stehen die weißen Figuren oben, ist das Bild aus Sicht von Schwarz
+  // Ausrichtung: zuerst die Koordinaten im Bild lesen. Nur ohne lesbare Koordinaten schätzen:
+  // stehen die weißen Figuren im Schnitt oben, ist das Bild wohl aus Sicht von Schwarz.
+  const coords = readOrientation(bmp, found.x / k, found.y / k, found.s / k);
   const avg = col => { const l = cells.filter(x => x.color === col); return l.length ? l.reduce((s, x) => s + x.r, 0) / l.length : 3.5; };
-  const flipped = avg('w') < avg('b');
+  const flipped = coords ? coords.flipped : avg('w') < avg('b');
   for (const x of cells) {
     x.sq = flipped ? FILES[7 - x.c] + (x.r + 1) : FILES[x.c] + (8 - x.r);
   }
@@ -294,7 +410,7 @@ export async function scanImage(blob) {
 
   const position = new Map();
   for (const x of cells) position.set(x.sq, { color: x.color, type: x.type });
-  return { position, flipped, pieces: cells.length };
+  return { position, flipped, pieces: cells.length, sure: !!coords, coords };
 }
 
 /**
