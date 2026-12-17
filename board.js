@@ -58,7 +58,7 @@ export class Board {
         const cell = cells[row * 8 + col];
         const sq = this._sqAt(row, col);
         this.squares[sq] = cell;
-        const light = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 1;
+        const light = (FILES.indexOf(sq[0]) + +sq[1]) % 2 === 0;   // a1 ist dunkel, d1 hell
         let cls = 'sq ' + (light ? 'l' : 'd');
         if (state.last && (state.last[0] === sq || state.last[1] === sq)) cls += ' last';
         if (this.selected === sq && !this.editMode) cls += ' selected';
